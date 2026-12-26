@@ -16,6 +16,6 @@ kennels = Table(meta.Kennel, "data/kennels")
 dogs = Table(meta.Dog, "data/dogs")
 shows = Table(meta.Show, "data/shows")
 # partitioned by show to exercise shackleton's hash-free column partitioning
-results = Table(meta.Result, "data/results", partition_cols=["show__show_id"])
+results = Table(meta.Result, "data/results", partition_cols=[meta.Result.show])
 breed_wins = Table(meta.BreedWins, "data/breed_wins")
 kennel_standing = Table(meta.KennelStanding, "data/kennel_standing")

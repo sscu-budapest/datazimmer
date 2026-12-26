@@ -32,7 +32,12 @@ def parse():
     breeds.write(
         pl.DataFrame(
             [
-                {k: ev[k] for k in ("breed_id", "name", "group", "origin")}
+                {
+                    Breed.breed_id: ev["breed_id"],
+                    Breed.name: ev["name"],
+                    Breed.group: ev["group"],
+                    Breed.origin: ev["origin"],
+                }
                 for ev in breed_events
             ]
         )
@@ -41,12 +46,12 @@ def parse():
         pl.DataFrame(
             [
                 {
-                    "dog_id": d["dog_id"],
-                    "name": d["name"],
-                    "breed__breed_id": ev["breed_id"],
-                    "kennel__kennel_id": d["kennel_id"],
-                    "weight_kg": d["weight_kg"],
-                    "born_on": datetime.fromisoformat(d["born_on"]),
+                    Dog.dog_id: d["dog_id"],
+                    Dog.name: d["name"],
+                    Dog.breed: ev["breed_id"],
+                    Dog.kennel: d["kennel_id"],
+                    Dog.weight_kg: d["weight_kg"],
+                    Dog.born_on: datetime.fromisoformat(d["born_on"]),
                 }
                 for ev in breed_events
                 for d in ev["dogs"]
@@ -62,10 +67,10 @@ def parse():
         pl.DataFrame(
             [
                 {
-                    "show_id": s["show_id"],
-                    "held_on": datetime.fromisoformat(s["held_on"]),
-                    "city": s["city"],
-                    "country": s["country"],
+                    Show.show_id: s["show_id"],
+                    Show.held_on: datetime.fromisoformat(s["held_on"]),
+                    Show.city: s["city"],
+                    Show.country: s["country"],
                 }
                 for e in col.events(ShowScheduleHandler)
                 for s in e.content
@@ -73,18 +78,16 @@ def parse():
         )
     )
 
-    results.write(
-        pl.DataFrame(
-            [
-                {
-                    "result_id": r["result_id"],
-                    "dog__dog_id": r["dog_id"],
-                    "show__show_id": r["show_id"],
-                    "rank": r["rank"],
-                    "points": r["points"],
-                }
-                for e in col.events(ResultFeedHandler)
-                for r in e.content
-            ]
-        )
-    )
+    results.purge()  # the record writer appends
+    with results.get_record_writer() as writer:
+        for e in col.events(ResultFeedHandler):
+            for r in e.content:
+                writer.add_to_batch(
+                    {
+                        Result.result_id: r["result_id"],
+                        Result.dog: r["dog_id"],
+                        Result.show: r["show_id"],
+                        Result.rank: r["rank"],
+                        Result.points: r["points"],
+                    }
+                )
