@@ -4,6 +4,7 @@ Define typed entity schemas, build reproducible polars pipelines, validate
 foreign-key integrity, and publish versioned datasets to a remote.
 """
 
+from .aswan_integration import CollectError, Depot, DzAswan
 from .config import Config, ConfigError, Dependency, RemoteConfig
 from .pipeline import Pipeline, PipelineError, Step
 from .remote import (
@@ -38,10 +39,15 @@ from .validate import ValidationError, validate
 __version__ = "1.0.0"
 
 __all__ = [
+    "Col",
+    "CollectError",
     "ColumnInfo",
+    "ColumnName",
     "Config",
     "ConfigError",
     "Dependency",
+    "Depot",
+    "DzAswan",
     "Entity",
     "ForeignKey",
     "Index",
@@ -71,13 +77,3 @@ __all__ = [
     "to_sql",
     "validate",
 ]
-
-
-def __getattr__(name: str):
-    # DzAswan needs aswan (the optional [collect] extra); keep it lazy so the
-    # core package imports without aswan installed.
-    if name == "DzAswan":
-        from .aswan_integration import DzAswan
-
-        return DzAswan
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

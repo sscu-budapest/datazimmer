@@ -7,13 +7,21 @@ handlers + seed URLs, then read parsed events back into pipeline steps::
         name = "hun-election"
         starters = {ListHandler: ["https://valtor.valasztas.hu/..."]}
 
-    collector = HunElection()
-
-    @pipeline.step(outputs=[raw_table])
-    def collect():
-        collector.run()                       # pull, scrape, save, push
-        rows = [e.content for e in collector.events(VoteHandler)]
+    @pipeline.step(inputs=[HunElection], outputs=[raw_table])
+    def parse():
+        rows = [e.content for e in HunElection().events(VoteHandler)]
         raw_table.write(pl.DataFrame(rows))
+
+``run()`` pulls the depot, scrapes, saves the run and pushes it; ``resume()``
+continues a run that was interrupted before it was saved. As a step input, a
+collector is its ``Depot``: fingerprinted by the depot's saved run ids
+(``Depot.run_ids``), so each new run re-runs the steps reading it. A depot no
+collector fills (a past collection, kept read-only) is a step input as
+``Depot(name)``::
+
+    @pipeline.step(inputs=[Depot("hun-election-2018")], outputs=[old_table])
+    def parse_old():
+        old_table.write(parse(AswanDepot("hun-election-2018").get_handler_events()))
 
 A ``cadence`` (``"30m"``, ``"1h"``, ``"1d"``, ``"2w"``) schedules a collector:
 ``dz collect`` runs every collector of the modules listed under
@@ -21,7 +29,7 @@ A ``cadence`` (``"30m"``, ``"1h"``, ``"1d"``, ``"2w"``) schedules a collector:
 attempt, recorded in ``ATTEMPTS_FILE`` under the state dir. A failed run counts
 as an attempt, so a broken collector is retried once per cadence. A collector
 without a cadence runs only when named; a subclass without a ``name`` is a base,
-not a collector.
+not a collector. ``dz collect --resume <names>`` resumes the named ones instead.
 
 Uses the aswan depot API (``pull(remote)`` / ``push(remote)`` /
 ``get_handler_events``); aswan is imported lazily so it stays an optional
@@ -53,6 +61,19 @@ CADENCE_UNITS = {
 
 class CollectError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Depot:
+    """A named aswan depot under the depot root, as a pipeline step input."""
+
+    name: str
+
+    def run_ids(self) -> list[str]:
+        """The depot's saved runs, sorted; a saved run never changes."""
+        from aswan import AswanDepot
+
+        return sorted(AswanDepot(self.name).get_all_run_ids())
 
 
 class DzAswan:

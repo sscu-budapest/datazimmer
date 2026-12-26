@@ -45,7 +45,7 @@ Every repo in the ecosystem carries a `README.md` for users (what it is, install
 ## Conventions
 
 - Python per `requires-python`, type hints throughout; `uv`, never pip; `ruff` with the line length from `[tool.ruff]` (CI runs `uvx ruff check datazimmer/`).
-- Optional features (`aswan`, `boto3`, `requests`) are extras imported lazily where used: the `__getattr__` in `__init__.py`, the in-handler imports in `cli.py`, `S3Backend.client`, `ZenodoDeposit`. The core must import without them.
+- Optional features (`aswan`, `boto3`, `requests`) are extras imported lazily where used: the in-method imports of `DzAswan`, the in-handler imports in `cli.py`, `S3Backend.client`, `ZenodoDeposit`. The core must import without them.
 - No metaclasses, no `&`-operator DSL, no pandas, no runtime codegen on the hot path; `schema_codegen` is opt-in.
 - Fail loud and early with the module exceptions: `SchemaError`, `ConfigError`, `PipelineError`, `ValidationError`, `CollectError`.
 - Credentials are standard env vars (`AWS_ACCESS_KEY_ID`, `ZENODO_TOKEN`, …); no auth layer.
