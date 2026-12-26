@@ -1,15 +1,20 @@
 """Data-quality checks over a set of tables.
 
 Verifies the guarantees the schema metadata promises — index uniqueness and
-foreign-key integrity — plus any custom checks. The built-in checks are lazy
-queries collected together (``pl.collect_all``), so they stream rather than
-load whole tables; no database round-trip is required.
+foreign-key integrity — plus any custom checks. No database round-trip is
+required, and memory stays bounded whatever the table size: each built-in check
+is a streaming query run on its own, reading only the key columns.
+
+- Uniqueness counts the distinct keys of one hash bucket of the index at a
+  time, one bucket per ``KEYS_PER_PASS`` rows of the table: equal keys hash
+  alike, so a duplicate never straddles two buckets.
+- A foreign key is an anti-join of its columns against the target's index, so
+  only the target's keys are held.
 
     validate([elections, precincts], checks=[no_future_dates])
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
 
 import polars as pl
 
@@ -18,47 +23,43 @@ from .table import Table, tables_by_name
 
 Check = Callable[[dict[str, Table]], "str | None"]
 
+KEYS_PER_PASS = 1 << 22
+
 
 class ValidationError(Exception):
     pass
 
 
-@dataclass(frozen=True)
-class _Probe:
-    """A lazy single-count query; a nonzero count is reported as an error."""
-
-    count: pl.LazyFrame
-    subject: str
-    what: str
-
-
 def validate(tables: list[Table], checks: list[Check] | tuple[Check, ...] = ()) -> None:
     named = tables_by_name(tables)
     by_entity = {t.entity.__name__: t for t in named.values()}
-    probes = [
-        probe
-        for table in named.values()
-        for probe in (*_index_probes(table), *_fk_probes(table, by_entity))
-    ]
-    counts = pl.collect_all([p.count for p in probes])
     errors = [
-        f"{p.subject}: {n} {p.what}" for p, c in zip(probes, counts) if (n := c.item())
+        error
+        for table in named.values()
+        for error in (*_index_errors(table), *_fk_errors(table, by_entity))
     ]
     errors += [msg for check in checks if (msg := check(by_entity))]
     if errors:
         raise ValidationError("; ".join(errors))
 
 
-def _index_probes(table: Table) -> list[_Probe]:
+def _index_errors(table: Table) -> Iterator[str]:
     index = [c.name for c in get_index_columns(table.entity)]
     if not index:
-        return []
-    dups = table.read().select(pl.len() - pl.struct(index).n_unique())
-    return [_Probe(dups, f"{table.name}: index {index} not unique", "duplicate rows")]
+        return
+    keys = table.read().select(index)
+    key = pl.struct(index)
+    buckets = -(-table.n_rows() // KEYS_PER_PASS)
+    parts = (
+        [keys]
+        if buckets <= 1
+        else [keys.filter(key.hash() % buckets == b) for b in range(buckets)]
+    )
+    if dups := sum(_count(part.select(pl.len() - key.n_unique())) for part in parts):
+        yield f"{table.name}: index {index} not unique: {dups} duplicate rows"
 
 
-def _fk_probes(table: Table, by_entity: dict[str, Table]) -> list[_Probe]:
-    probes = []
+def _fk_errors(table: Table, by_entity: dict[str, Table]) -> Iterator[str]:
     for fk in get_foreign_keys(table.entity):
         target = by_entity.get(fk.target_entity)
         if target is None:
@@ -72,6 +73,9 @@ def _fk_probes(table: Table, by_entity: dict[str, Table]) -> list[_Probe]:
             .join(target.read().select(target_cols), on=target_cols, how="anti")
             .select(pl.len())
         )
-        subject = f"{table.name}.{cols} -> {fk.target_entity}"
-        probes.append(_Probe(orphans, subject, "orphan rows"))
-    return probes
+        if n := _count(orphans):
+            yield f"{table.name}.{cols} -> {fk.target_entity}: {n} orphan rows"
+
+
+def _count(lf: pl.LazyFrame) -> int:
+    return int(lf.collect(engine="streaming").item())

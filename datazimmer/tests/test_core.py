@@ -334,6 +334,23 @@ def test_validate_duplicate_index(tmp_path, monkeypatch):
         validate([table])
 
 
+class Shard(Entity):
+    sid: Annotated[str, Index]
+    part: str
+
+
+@pytest.mark.parametrize("keys_per_pass", [1, validate_module.KEYS_PER_PASS])
+def test_validate_counts_duplicates_across_partitions(
+    tmp_path, monkeypatch, keys_per_pass
+):
+    monkeypatch.setattr(validate_module, "KEYS_PER_PASS", keys_per_pass)
+    table = Table(Shard, tmp_path / "shard", partition_cols=["part"])
+    rows = {"sid": ["a", "a", "b", "b", "c"], "part": ["p", "q", "p", "p", "q"]}
+    table._repo.replace_all(pl.DataFrame(rows))
+    with pytest.raises(ValidationError, match="2 duplicate rows"):
+        validate([table])
+
+
 class Pairing(Entity):
     a: Annotated[str, Index]
     b: Annotated[int, Index]
