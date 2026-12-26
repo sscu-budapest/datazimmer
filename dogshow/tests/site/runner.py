@@ -82,7 +82,8 @@ def start_relay_worker() -> mp.process.BaseProcess:
     only *self*-terminates after a long idle stretch. Collection blocks until the
     relayed results are in, so callers should ``stop_relay_worker`` once
     ``run()`` returns rather than wait that idle out. The ``serve`` launcher
-    re-spawns a fresh one in a loop to stay available across manual ``dz run``s.
+    re-spawns a fresh one in a loop to stay available across manual
+    ``dz collect``s.
     """
     proc = _SPAWN.Process(target=_relay_worker)
     proc.start()

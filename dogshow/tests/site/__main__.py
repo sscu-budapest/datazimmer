@@ -1,12 +1,12 @@
 """Serve the federation site for a manual showcase run.
 
     python -m tests.site        # then, in another shell, from dogshow/:
-    dz run && dz validate && dz draw && dz publish
+    dz collect && dz run && dz validate && dz draw && dz publish
 
 The test suite boots the site itself; this entrypoint exists so the showcase is
 runnable by hand. It serves the Flask "federation" long-lived and keeps a relay
 worker available (re-spawning the bounded worker) so the relayed results feed is
-delivered on every ``dz run``.
+delivered on every ``dz collect``.
 """
 
 import threading
