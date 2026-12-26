@@ -20,6 +20,7 @@ from datazimmer import (
     SchemaError,
     Table,
     ValidationError,
+    cli,
     entity_metadata,
     get_index_columns,
     get_polars_schema,
@@ -504,6 +505,21 @@ def test_cli_init_and_run(tmp_path, monkeypatch):
     with pytest.raises(PipelineError, match="no steps"):
         main(["run", "nope"])
     assert main(["validate"]) == 0
+
+
+@pytest.mark.parametrize("failure", [ImportError("broken"), SystemExit("no pipeline")])
+def test_step_name_completion_survives_a_project_that_does_not_load(
+    tmp_path, monkeypatch, failure
+):
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "proj"]) == 0
+    monkeypatch.chdir(tmp_path / "proj")
+
+    def fail(config):
+        raise failure
+
+    monkeypatch.setattr(cli, "_load_pipeline", fail)
+    assert cli._step_names() == []
 
 
 class Org(Entity):

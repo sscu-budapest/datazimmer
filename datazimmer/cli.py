@@ -25,9 +25,10 @@ def _dependency_sources() -> list[str]:
 
 
 def _step_names() -> list[str]:
+    """Completion candidates; a project that does not load completes nothing."""
     try:
         return [step.name for step in _load_pipeline(Config.load()).steps]
-    except ConfigError:
+    except (ConfigError, ImportError, SystemExit):
         return []
 
 
