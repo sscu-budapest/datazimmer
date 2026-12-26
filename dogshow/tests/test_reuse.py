@@ -37,7 +37,7 @@ def _write_project(directory, body: str):
 
 def test_selective_rerun_reuses_unchanged_outputs(built):
     # drop one aggregate's output: its fingerprint is unchanged, so only that
-    # step re-runs — collect / parse / the other aggregate reuse their outputs.
+    # step re-runs — parse and the other aggregate reuse their outputs.
     built.breed_wins.purge()
     assert not built.breed_wins.is_populated()
 

@@ -1,8 +1,8 @@
 """aswan collection: scrape the kennel federation into the depot.
 
 Five handlers cover the request/soup, request/json and relay paths plus a link
-cascade; ``DogFederation`` is the :class:`datazimmer.DzAswan` collector that the
-pipeline drives. ``url_root`` is read from ``DOGSHOW_SITE_URL`` so the test
+cascade; ``DogFederation`` is the :class:`datazimmer.DzAswan` collector that
+``dz collect`` runs and the ``parse`` step reads. ``url_root`` is read from ``DOGSHOW_SITE_URL`` so the test
 suite can point every handler at the spawned fixture site with no code edits.
 """
 

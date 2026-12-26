@@ -5,13 +5,14 @@ depot (``ASWAN_DEPOT_ROOT``), the dz state/data/_remote dirs (via ``chdir``) —
 and exports ``DOGSHOW`` on ``PYTHONPATH`` so spawned aswan workers can import
 ``src.collection`` to unpickle the handlers.
 
-``built`` clones a session-scoped template that ran the whole pipeline once, so
-the aswan collection is paid a single time rather than per test. Every
-step's fingerprint is a pure function of step source (produced-table inputs
-propagate their producer's fingerprint, not a data digest), so cloning the
-built ``data/`` + ``.datazimmer/`` makes a subsequent ``pipeline.run()`` skip
-every step deterministically — the depot is never touched. Tests that need a
-real collection from scratch (``test_collection``, ``test_e2e``) use ``project``.
+``built`` clones a session-scoped template that collected once and ran the whole
+pipeline, so the aswan collection is paid a single time rather than per test.
+Every step's fingerprint is a function of the step code and of its inputs'
+fingerprints — the depot's saved run ids for ``parse``, the producer's
+fingerprint for a produced table — so cloning the depot, the built ``data/`` and
+``.datazimmer/`` makes a subsequent ``pipeline.run()`` skip every step
+deterministically. Tests that need a real collection from scratch
+(``test_collection``, ``test_e2e``) use ``project``.
 """
 
 import os
@@ -26,11 +27,12 @@ from tests.site.federation import federation_app_creator, federation_port
 from tests.site.runner import AppRunner, relay_worker
 
 DOGSHOW = Path(__file__).resolve().parents[1]
+DEPOTS = "depots"
 
 
 def _isolate(tmp_path, monkeypatch):
     """Point a clean dz project at ``tmp_path``: depot, pull cache, cwd, imports."""
-    monkeypatch.setenv(DEPOT_ROOT_ENV_VAR, str(tmp_path / "depots"))
+    monkeypatch.setenv(DEPOT_ROOT_ENV_VAR, str(tmp_path / DEPOTS))
     # keep `dz pull` hermetic — otherwise it localizes into ~/.cache/datazimmer
     monkeypatch.setenv(CACHE_ENV_VAR, str(tmp_path / "cache"))
     # spawned aswan workers import src.collection to unpickle handlers, and pick
@@ -68,7 +70,8 @@ def _collected_template(tmp_path_factory, federation):
         import src
 
         with relay_worker():
-            src.pipeline.run()
+            src.get_collector().run()
+        src.pipeline.run()
     return template
 
 
@@ -80,8 +83,8 @@ def built(tmp_path, monkeypatch, _collected_template):
     changes an input — no collection, so these tests are near-instant.
     """
     _isolate(tmp_path, monkeypatch)
-    shutil.copytree(_collected_template / "data", tmp_path / "data")
-    shutil.copytree(_collected_template / ".datazimmer", tmp_path / ".datazimmer")
+    for built_dir in (DEPOTS, "data", ".datazimmer"):
+        shutil.copytree(_collected_template / built_dir, tmp_path / built_dir)
     import src
 
     return src

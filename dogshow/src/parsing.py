@@ -1,10 +1,11 @@
-"""Pipeline steps that turn collected pages into typed entity tables.
+"""The step that turns collected pages into typed entity tables.
 
-``collect`` drives aswan (it has no table output, so it runs once then is
-skipped until its source changes); ``parse`` reshapes the parsed events the
-depot holds into the breed/kennel/dog/show/result tables. The raw events stay
-in aswan's versioned, content-addressed depot — datazimmer owns only the typed
-side of the boundary.
+``dz collect`` drives aswan (``DogFederation`` in ``collection``); ``parse``
+reshapes the parsed events the depot holds into the breed/kennel/dog/show/result
+tables. Its input is the collector itself, fingerprinted by the depot's saved
+runs, so a new collection re-runs it and an unchanged depot is never read to
+find out. The raw events stay in aswan's versioned, content-addressed depot —
+datazimmer owns only the typed side of the boundary.
 """
 
 from datetime import datetime
@@ -13,20 +14,17 @@ import polars as pl
 
 from .collection import (
     BreedPageHandler,
+    DogFederation,
     KennelHandler,
     ResultFeedHandler,
     ShowScheduleHandler,
     get_collector,
 )
+from .meta import Breed, Dog, Result, Show
 from .tables import breeds, dogs, kennels, pipeline, results, shows
 
 
-@pipeline.step(outputs=[])
-def collect():
-    get_collector().run()
-
-
-@pipeline.step(inputs=[collect], outputs=[breeds, kennels, dogs, shows, results])
+@pipeline.step(inputs=[DogFederation], outputs=[breeds, kennels, dogs, shows, results])
 def parse():
     col = get_collector()
 

@@ -2,7 +2,7 @@
 
 ``make showcase`` runs this. It boots the federation site and a relay worker,
 then runs the *real* ``dz`` CLI (``python -m datazimmer …``) through the full
-``run → validate → draw → sql → publish → pull`` loop against the live site, and
+``collect → run → validate → draw → sql → publish → pull`` loop against the live site, and
 tears the site down on the way out. No second shell, and — unlike the test
 suite — no pytest: this is the hand-driven path, kept honest.
 
@@ -67,8 +67,9 @@ def main() -> int:
 
     site = AppRunner(federation_app_creator, federation_port).start()
     try:
-        with relay_worker():  # the results feed arrives via the relay during run
-            _dz("run")  # collect + parse + aggregate
+        with relay_worker():  # the results feed arrives via the relay
+            _dz("collect", "dog-federation")  # scrape the site into the depot
+        _dz("run")  # parse + aggregate
         _dz("run")  # idempotent: every step skips on the second pass
         _dz("validate")  # index uniqueness + FK integrity
         _dz("draw", "--out", "erd.md")  # Mermaid ER diagram (gitignored copy)

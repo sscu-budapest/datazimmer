@@ -31,6 +31,7 @@ dev = [
 name = "dogshow"
 version = "0.1.0"
 package = "src"
+collectors = ["src.collection"]
 
 [tool.datazimmer.remote]
 kind = "local"

@@ -1,4 +1,4 @@
-"""The whole loop through the ``dz`` CLI — collect → validate → draw → sql →
+"""The whole loop through the ``dz`` CLI — collect → run → validate → draw → sql →
 publish → pull — as the integration smoke test."""
 
 from pathlib import Path
@@ -8,11 +8,17 @@ from datazimmer.cli import main
 from tests.site.runner import relay_worker
 
 
-def test_cli_full_loop(project, tmp_path):
+def test_cli_full_loop(project, tmp_path, capsys):
     with relay_worker():
-        assert main(["run"]) == 0  # collect + parse + aggregate
+        assert main(["collect", "dog-federation"]) == 0
+    assert main(["run"]) == 0  # parse + aggregate
+    assert main(["run"]) == 0
+    assert "nothing to run" in capsys.readouterr().out
 
-    assert main(["run"]) == 0  # idempotent: everything skips
+    with relay_worker():
+        assert main(["collect", "dog-federation"]) == 0  # a new depot run
+    assert main(["run"]) == 0
+    assert "'parse'" in capsys.readouterr().out
     assert main(["validate"]) == 0
     assert main(["draw", "--out", "erd.md"]) == 0
     assert Path("erd.md").exists()
