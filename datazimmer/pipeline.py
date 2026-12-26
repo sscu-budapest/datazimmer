@@ -190,7 +190,8 @@ class Pipeline:
         return None
 
     def _deps(self, step: Step, producers: dict[Path, Step]) -> list[Step]:
-        deps = (self._upstream(inp, producers) for inp in step.inputs)
+        deps = [self._upstream(inp, producers) for inp in step.inputs]
+        deps += (s for inp in step.inputs for s in _under(inp, producers))
         return [d for d in deps if d is not None and d is not step]
 
     def _topo_sort(self) -> list[Step]:
@@ -225,6 +226,9 @@ class Pipeline:
         h = hashlib.blake2b()
         h.update(code.digest(step).encode("utf-8"))
         for inp in sorted(step.inputs, key=_input_key):
+            for under in _under(inp, producers):
+                if under is not step:
+                    h.update(stored.get(under.name, "").encode("utf-8"))
             upstream = self._upstream(inp, producers)
             if upstream is not None and upstream is not step:
                 h.update(stored.get(upstream.name, "").encode("utf-8"))
@@ -381,6 +385,14 @@ def _save(hash_path: Path, stored: dict) -> None:
 
 def _path(inp: Table | str | os.PathLike) -> Path:
     return Path(inp.path if isinstance(inp, Table) else inp).resolve()
+
+
+def _under(inp, producers: dict[Path, Step]) -> list[Step]:
+    """The producers of what lies under a path input, which reads their outputs."""
+    if not isinstance(inp, (str, os.PathLike)):
+        return []
+    path = _path(inp)
+    return [step for output, step in producers.items() if path in output.parents]
 
 
 def _as_output(output) -> Output:
