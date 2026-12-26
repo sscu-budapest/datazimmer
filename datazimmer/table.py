@@ -6,7 +6,7 @@ context magic.
     lf = elections.read()
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
@@ -105,13 +105,12 @@ class Table:
     ) -> RecordWriter:
         """Batches dicts into the table's dtypes, a key a record lacks as null.
 
-        A categorical column is built as strings, so that ``_coerce`` rejects
-        an unknown category instead of the build nulling it."""
-        schema = {
-            name: pl.String() if isinstance(dtype, pl.Enum) else dtype
-            for name, dtype in self.polars_schema.items()
-        }
-        return RecordWriter(self._repo, batch_size, self._validated_extend, schema)
+        A key outside the table raises shackleton's ``UnknownKeyError`` as the
+        record is added; a value that does not fit its column, an unknown
+        category included, raises when its batch is built."""
+        return RecordWriter(
+            self._repo, batch_size, self._validated_extend, self.polars_schema
+        )
 
     def get_df_writer(
         self, batch_size: int = DfBatchWriter.batch_size
@@ -131,7 +130,7 @@ class Table:
     # --- internals ---
 
     def _prepare(self, df: pl.DataFrame) -> pl.DataFrame:
-        self._validate_columns(df.columns)
+        self._validate_columns(df)
         df = self._coerce(df)
         self._validate_nulls(df)
         return df
@@ -140,9 +139,9 @@ class Table:
         """Flush callback for the batch writers: validate + coerce, then extend."""
         repo.extend(self._prepare(df))
 
-    def _validate_columns(self, columns: Iterable[str]) -> None:
+    def _validate_columns(self, df: pl.DataFrame) -> None:
         expected = {c.name for c in self._columns}
-        actual = set(columns)
+        actual = set(df.columns)
         missing = expected - actual
         extra = actual - expected
         errors = []

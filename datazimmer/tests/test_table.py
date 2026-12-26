@@ -146,24 +146,33 @@ def test_fk_expanded_columns(precinct_table: Table):
     assert "election__eid" in result.columns
 
 
-def test_record_writer_validates_and_coerces(election_table: Table):
+def test_record_writer_writes_records_in_the_table_dtypes(election_table: Table):
     with election_table.get_record_writer() as w:
         w.add_to_batch(
-            {"eid": "e1", "start_date": datetime(2022, 1, 1), "is_individual": 1}
+            {"eid": "e1", "start_date": datetime(2022, 1, 1), "is_individual": True}
         )
         w.add_to_batch(
-            {"eid": "e2", "start_date": datetime(2022, 2, 1), "is_individual": 0}
+            {"eid": "e2", "start_date": datetime(2022, 2, 1), "is_individual": False}
         )
     result = election_table.collect()
     assert result.shape[0] == 2
-    assert result.schema["is_individual"] == pl.Boolean  # int coerced on flush
+    assert result.schema == election_table.polars_schema
+
+
+def test_record_writer_refuses_a_value_that_does_not_fit(election_table: Table):
+    w = election_table.get_record_writer()
+    w.add_to_batch(
+        {"eid": "e1", "start_date": datetime(2022, 1, 1), "is_individual": 2}
+    )
+    with pytest.raises(TypeError):
+        w.close()
+    assert not election_table.is_populated()
 
 
 def test_record_writer_rejects_bad_schema(election_table: Table):
     w = election_table.get_record_writer()
-    w.add_to_batch({"eid": "e1", "start_date": datetime(2022, 1, 1), "bonus": 1})
     with pytest.raises(UnknownKeyError, match="bonus"):
-        w.close()  # validation happens at flush
+        w.add_to_batch({"eid": "e1", "start_date": datetime(2022, 1, 1), "bonus": 1})
 
 
 def test_record_writer_types_batches_by_the_schema(tmp_path: Path):

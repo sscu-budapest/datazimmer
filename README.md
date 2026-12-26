@@ -73,7 +73,7 @@ breeds.replace(df)        # upsert on the index, composite or not
 lf = breeds.read()        # polars LazyFrame
 ```
 
-Files stay sorted by the entity's index. A write fails on a missing or unexpected column, an unknown category, or a null in a non-nullable column. `get_record_writer()` batches dicts into the table's dtypes (a key a record lacks is null), so a column whose first values are all null still takes its later values; `get_df_writer()` batches frames.
+Files stay sorted by the entity's index. A write fails on a missing or unexpected column, an unknown category, or a null in a non-nullable column. `get_record_writer()` batches dicts into the table's dtypes (a key a record lacks is null), so a column whose first values are all null still takes its later values; a key outside the table raises shackleton's `UnknownKeyError` as the record is added, and a value that does not fit its column raises when the batch is built; `get_df_writer()` batches frames.
 
 ### Pipeline — explicit steps, hash-based skipping
 
