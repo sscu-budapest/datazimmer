@@ -64,4 +64,4 @@ cd dogshow && uv run pytest    # cross-package integration + e2e
 cd dogshow && make showcase    # boots the local site + relay, runs the real dz CLI loop
 ```
 
-CI runs the core suite against the siblings' PyPI releases, i.e. a venv without `branb link`. The dogshow is a separate uv project (own venv, a `dev` group with flask, moto, bs4, coverage) whose `[tool.uv.sources]` pins the sibling checkouts as editables; the root `uv run pytest` does not collect it. Its remote is `local` (`_remote/`), so publish/pull need no external services.
+CI runs the core suite against the siblings' PyPI releases, i.e. a venv without `branb link`. The dogshow is a separate uv project (own venv, a `dev` group with flask, moto, bs4, coverage) whose `[tool.uv.sources]` pins the sibling checkouts as editables (they are direct dogshow dependencies, since uv applies sources to direct dependencies only); the root `uv run pytest` does not collect it. Its remote is `local` (`_remote/`), so publish/pull need no external services.

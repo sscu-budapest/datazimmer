@@ -2,7 +2,16 @@
 name = "dogshow"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["datazimmer[collect,s3,zenodo]"]
+# the siblings are direct dependencies so that [tool.uv.sources] applies to them
+dependencies = [
+    "datazimmer[collect,s3,zenodo]",
+    "aswan",
+    "atqo",
+    "dirark",
+    "protocli",
+    "shackleton",
+    "sqlmermaid",
+]
 
 [dependency-groups]
 # the fake federation site (flask), the soup/relay handlers (bs4/flask-cors),
