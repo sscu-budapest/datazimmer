@@ -88,12 +88,14 @@ class Pipeline:
         self.steps: list[Step] = []
 
     def step(self, *, inputs=(), outputs=()):
+        inputs = tuple(inputs)
+
         def decorate(fn):
             if any(s.name == fn.__name__ for s in self.steps):
                 raise PipelineError(f"duplicate step name {fn.__name__!r}")
             for inp in inputs:
                 _input_key(inp)
-            self.steps.append(Step(fn, tuple(inputs), tuple(map(_as_output, outputs))))
+            self.steps.append(Step(fn, inputs, tuple(map(_as_output, outputs))))
             return fn
 
         return decorate
