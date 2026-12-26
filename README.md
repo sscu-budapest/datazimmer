@@ -40,6 +40,29 @@ class Dog(Entity):
 
 The index and the foreign keys drive SQL materialization, ER diagrams and published manifests.
 
+A field can also be declared by value, as a `Col`. On the class it is then its column name, so every column is named once, in its entity, and `pl.col(Dog.weight_kg)` type-checks:
+
+```python
+from datazimmer import Col
+
+class Dog(Entity):
+    dog_id = Col(Annotated[str, Index])
+    breed = Col(Breed)                # Dog.breed == "breed__breed_id"
+    weight_kg = Col(float)
+
+class Placement(Entity):
+    show = Col(Annotated[Show, Index])
+    dog = Col(Annotated[Dog, Index])
+
+class Ribbon(Entity):
+    placement = Col(Placement)        # a key to a composite index:
+                                      # Ribbon.placement.dog == "placement__dog__dog_id"
+
+lf.filter(pl.col(Dog.weight_kg) > 30).select(Dog.dog_id, Dog.breed)
+```
+
+A foreign key names its flattened column; one to a composite index names only the prefix of its columns, and `.<field>` names each of them. A string hint (`Col("Region | None")`) is a forward reference, like a string annotation. A class declares its fields either way, not both; a subclass may use the other.
+
 ### Tables — schema-validated parquet (via shackleton)
 
 ```python

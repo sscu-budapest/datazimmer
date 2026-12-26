@@ -16,7 +16,9 @@ from .remote import (
     schema_codegen,
 )
 from .schema import (
+    Col,
     ColumnInfo,
+    ColumnName,
     Entity,
     ForeignKey,
     Index,

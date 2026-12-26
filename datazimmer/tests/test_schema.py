@@ -4,10 +4,12 @@ from typing import Annotated
 import pytest
 
 from datazimmer.schema import (
+    Col,
     ColumnInfo,
     Entity,
     Index,
     SchemaError,
+    entity_metadata,
     get_columns,
     get_foreign_keys,
     get_index_columns,
@@ -169,3 +171,54 @@ def test_json_schema_fk():
     prop = schema["properties"]["geo_parent__gid"]
     assert "$comment" in prop
     assert "GeographicalUnit" in prop["$comment"]
+
+
+class ColCandidacy(Entity):
+    election = Col(Annotated[Election, Index])
+    precinct = Col(Annotated[ElectionPrecinct, Index])
+    votes = Col(int)
+
+
+class ColRecount(Entity):
+    rid = Col(Annotated[int, Index])
+    candidacy = Col(ColCandidacy | None)
+    parent = Col("ColRecount | None")  # a string is a forward reference
+
+
+class ExtendedRecount(ColRecount):
+    note: str | None
+
+
+def test_col_fields_are_annotated_fields():
+    meta = entity_metadata(ColCandidacy)
+    assert {**meta, "name": "Candidacy"} == entity_metadata(Candidacy)
+    assert [c.name for c in get_columns(ExtendedRecount)] == [
+        "rid",
+        "candidacy__election__eid",
+        "candidacy__precinct__pid",
+        "parent__rid",
+        "note",
+    ]
+
+
+def test_col_names_its_column():
+    assert (ColCandidacy.votes, ColCandidacy.election) == ("votes", "election__eid")
+    assert ExtendedRecount.parent == "parent__rid"
+    key = ColRecount.candidacy  # a key to a composite index: its prefix
+    assert (key, key.election, key.precinct) == (
+        "candidacy",
+        "candidacy__election__eid",
+        "candidacy__precinct__pid",
+    )
+    assert key.election.eid == key.election
+    with pytest.raises(AttributeError, match="votes"):
+        _ = key.votes  # not an index field of the target
+
+
+def test_col_and_annotations_do_not_mix_in_a_class():
+    class Mixed(Entity):
+        mid: Annotated[str, Index]
+        n = Col(int)
+
+    with pytest.raises(SchemaError, match="Mixed"):
+        get_columns(Mixed)

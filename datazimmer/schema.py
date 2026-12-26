@@ -18,12 +18,35 @@ write outside its values fails. An entity-typed field is a foreign key: it flatt
 columns, prefixed with the field name. Only index fields are expanded when
 resolving a target, so self-references and other FK cycles through non-index
 fields terminate.
+
+A field can also be declared by value, as a ``Col``; on the class it is then
+its column name, so queries name columns through the entity::
+
+    class Shot(Entity):
+        match = Col(Annotated[Match, Index])   # same field as `match: Annotated[Match, Index]`
+        x = Col(float)
+
+    pl.col(Shot.x)       # "x"
+    Shot.match           # "match__match_id"
+
+A class declares its fields either way, not both; a subclass may use the other.
 """
 
+import inspect
+import sys
 import types
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from typing import Annotated, Literal, Union, get_args, get_origin, get_type_hints
+from functools import cache
+from typing import (
+    Annotated,
+    Literal,
+    Self,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 
 class Index:
@@ -33,9 +56,57 @@ class Index:
 class Entity:
     """Base class for datazimmer entity schemas.
 
-    Subclass and annotate fields to define a schema.
+    Subclass and annotate fields (or declare them as ``Col``) to define a schema.
     Entity classes are never instantiated — they are pure schema descriptors.
     """
+
+
+class Col:
+    """An entity field declared by value: ``x = Col(float)`` is the field ``x: float``.
+
+    Read on its class, the field is its column (a ``ColumnName``): a foreign key's
+    flattened column, or for a key to a composite index only its prefix, whose
+    attributes name the key's columns. A string hint is a forward reference,
+    evaluated in the class's module like a string annotation.
+    """
+
+    def __init__(self, hint: object) -> None:
+        self.hint = hint
+        self.name = ""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
+
+    def __get__(self, obj: object, owner: "type[Entity]") -> "ColumnName":
+        return _column_name(owner, self.name)
+
+
+class ColumnName(str):
+    """A flat column name. On a foreign key, ``.<field>`` names the column of one
+    index field of the target (``Recount.candidacy.election`` is
+    ``candidacy__election__eid``), so a key to a composite index, whose own name
+    is only the prefix of its columns, still names each of them."""
+
+    _path: str
+    _target: "type[Entity] | None"
+
+    def __new__(
+        cls, name: str, path: str = "", target: "type[Entity] | None" = None
+    ) -> Self:
+        column = super().__new__(cls, name)
+        column._path, column._target = path or name, target
+        return column
+
+    def __getattr__(self, field: str) -> "ColumnName":
+        if (
+            field.startswith("_")
+            or self._target is None
+            or field not in _index_fields(self._target)
+        ):
+            raise AttributeError(f"{self!r} has no key field {field!r}")
+        sub = _column_name(self._target, field)
+        prefix = f"{self._path}{PREFIX_SEP}"
+        return ColumnName(f"{prefix}{sub}", f"{prefix}{sub._path}", sub._target)
 
 
 class SchemaError(Exception):
@@ -117,10 +188,32 @@ def _is_entity(t) -> bool:
     return isinstance(t, type) and issubclass(t, Entity) and t is not Entity
 
 
+def _hints(entity_cls: type[Entity]) -> dict[str, object]:
+    """Each field's hint, a base class's fields first, each class's in order."""
+    annotated = get_type_hints(entity_cls, include_extras=True)
+    hints: dict[str, object] = {}
+    for klass in reversed(entity_cls.__mro__):
+        names = [n for n in inspect.get_annotations(klass) if not n.startswith("_")]
+        cols = {n: v.hint for n, v in vars(klass).items() if isinstance(v, Col)}
+        if names and cols:
+            raise SchemaError(
+                f"{klass.__name__}: fields are annotations or Col, not both"
+            )
+        hints |= {n: annotated[n] for n in names}
+        hints |= {n: _evaluate(klass, h) for n, h in cols.items()}
+    return hints
+
+
+def _evaluate(klass: type, hint: object) -> object:
+    if not isinstance(hint, str):
+        return hint
+    return eval(hint, vars(sys.modules[klass.__module__]), dict(vars(klass)))
+
+
 def _fields(entity_cls: type[Entity]) -> list[tuple[str, type, bool, bool]]:
     """``(name, base_type, nullable, is_index)`` for each public field."""
     fields = []
-    for name, hint in get_type_hints(entity_cls, include_extras=True).items():
+    for name, hint in _hints(entity_cls).items():
         if name.startswith("_"):
             continue
         base, nullable, is_index = _resolve_hint(hint)
@@ -128,6 +221,22 @@ def _fields(entity_cls: type[Entity]) -> list[tuple[str, type, bool, bool]]:
             raise SchemaError(f"{entity_cls.__name__}.{name}: unsupported type {hint}")
         fields.append((name, base, nullable, is_index))
     return fields
+
+
+def _index_fields(entity_cls: type[Entity]) -> list[str]:
+    return [name for name, _, _, is_index in _fields(entity_cls) if is_index]
+
+
+@cache
+def _column_name(entity_cls: type[Entity], field: str) -> ColumnName:
+    base = next((b for name, b, _, _ in _fields(entity_cls) if name == field), None)
+    if base is None:
+        raise SchemaError(f"{entity_cls.__name__} has no field {field!r}")
+    if not _is_entity(base):
+        return ColumnName(field)
+    index = _target_index(entity_cls, field, base)
+    flat = f"{field}{PREFIX_SEP}{index[0].name}" if len(index) == 1 else field
+    return ColumnName(flat, field, base)
 
 
 def _target_index(
