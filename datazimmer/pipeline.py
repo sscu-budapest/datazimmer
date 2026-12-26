@@ -250,13 +250,15 @@ class _Code:
     def digest(self, step: Step) -> str:
         h = hashlib.blake2b()
         modules = self._closure(step.fn.__module__)
+        own = _source(step.fn)
         if self._text(step.fn.__module__) is None:
-            h.update((_source(step.fn) or step.name).encode("utf-8"))
+            h.update((own or step.name).encode("utf-8"))
+        # steps made from one definition share their source: it stays in each
         others = [
             src
             for other in self._steps
             if other is not step and other.fn.__module__ in modules
-            if (src := _source(other.fn))
+            if (src := _source(other.fn)) and src != own
         ]
         for name in sorted(modules):
             if (text := self._text(name)) is None:
@@ -269,7 +271,7 @@ class _Code:
 
     def _closure(self, root: str) -> set[str]:
         """``root`` and the modules of its top-level package it reaches by import."""
-        top = root.partition(".")[0]
+        top = (_package(root) or root).partition(".")[0]
         seen: set[str] = set()
         todo = [root]
         while todo:
@@ -306,8 +308,7 @@ def _imports(name: str, text: str | None, top: str) -> set[str]:
     """The modules of package ``top`` that the source of module ``name`` imports."""
     if text is None:
         return set()
-    path = _module_path(name)
-    package = name if path and path.name == "__init__.py" else name.rpartition(".")[0]
+    package = _package(name)
     found: set[str] = set()
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Import):
@@ -322,6 +323,16 @@ def _imports(name: str, text: str | None, top: str) -> set[str]:
                 sub = f"{base}.{alias.name}"
                 found.add(sub if _find_spec(sub) is not None else base)
     return {m for m in found if _in_package(m, top)}
+
+
+def _package(name: str) -> str:
+    """The package a module's relative imports resolve against; an imported
+    module knows its own, which for ``python -m pkg`` is not in its name."""
+    module = sys.modules.get(name)
+    if module is not None and module.__package__ is not None:
+        return module.__package__
+    path = _module_path(name)
+    return name if path and path.name == "__init__.py" else name.rpartition(".")[0]
 
 
 def _find_spec(name: str):

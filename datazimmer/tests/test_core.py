@@ -1,6 +1,8 @@
 """Focused unit tests for config, pipeline, table, validate and the CLI."""
 
+import subprocess
 import sys
+from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Literal
@@ -271,29 +273,124 @@ STEP_PACKAGE = {
 }
 
 
-def test_pipeline_reruns_steps_reaching_an_edited_module(tmp_path, monkeypatch):
-    pkg = tmp_path / "fp_pkg"
+SHARED_STEP_PACKAGE = {
+    "__init__.py": "",
+    "steps.py": (
+        "from datazimmer import Pipeline\n\npipeline = Pipeline()\n\n"
+        "for name in ('x', 'y'):\n\n"
+        "    def build():\n        return 1\n\n"
+        "    build.__name__ = name\n"
+        "    pipeline.step()(build)\n"
+    ),
+}
+
+
+@contextmanager
+def _step_package(tmp_path, monkeypatch, name: str, files: dict[str, str]):
+    """An importable package of step modules under tmp_path, forgotten on exit."""
+    pkg = tmp_path / name
     pkg.mkdir()
-    for name, text in STEP_PACKAGE.items():
-        (pkg / name).write_text(text)
+    for file, text in files.items():
+        (pkg / file).write_text(text)
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
+        yield pkg
+    finally:
+        for module in [m for m in sys.modules if m.partition(".")[0] == name]:
+            del sys.modules[module]
+
+
+def _edit_and_run(pipe: Pipeline, path: Path, old: str, new: str) -> list[str]:
+    path.write_text(path.read_text().replace(old, new))
+    return pipe.run()
+
+
+def test_pipeline_reruns_steps_reaching_an_edited_module(tmp_path, monkeypatch):
+    with _step_package(tmp_path, monkeypatch, "fp_pkg", STEP_PACKAGE) as pkg:
         import_module("fp_pkg.a"), import_module("fp_pkg.b")
         pipe = import_module("fp_pkg.pipe").pipeline
-
-        def edit(name: str, old: str, new: str) -> list[str]:
-            (pkg / name).write_text((pkg / name).read_text().replace(old, new))
-            return pipe.run()
-
         assert pipe.run() == ["a", "a2", "b"]
         assert pipe.run() == []
-        assert edit("deep.py", "1", "2") == ["a", "a2"]  # reached through helpers
-        assert edit("a.py", "pass", "return") == ["a2"]  # another step: only itself
-        assert edit("b.py", "pass", "return") == ["b"]
-    finally:
-        for name in [m for m in sys.modules if m.partition(".")[0] == "fp_pkg"]:
-            del sys.modules[name]
+        # reached through helpers
+        assert _edit_and_run(pipe, pkg / "deep.py", "1", "2") == ["a", "a2"]
+        # another step: only itself
+        assert _edit_and_run(pipe, pkg / "a.py", "pass", "return") == ["a2"]
+        assert _edit_and_run(pipe, pkg / "b.py", "pass", "return") == ["b"]
+
+
+def test_pipeline_reruns_steps_made_from_one_edited_definition(tmp_path, monkeypatch):
+    with _step_package(tmp_path, monkeypatch, "shared_pkg", SHARED_STEP_PACKAGE) as pkg:
+        pipe = import_module("shared_pkg.steps").pipeline
+        assert pipe.run() == ["x", "y"]
+        assert pipe.run() == []
+        assert _edit_and_run(pipe, pkg / "steps.py", "return 1", "return 2") == [
+            "x",
+            "y",
+        ]
+
+
+def test_pipeline_runs_steps_defined_in_a_package_main(tmp_path):
+    pkg = tmp_path / "main_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "helpers.py").write_text("VALUE = 1\n")
+    (pkg / "__main__.py").write_text(
+        "from datazimmer import Pipeline\n\nfrom .helpers import VALUE\n\n"
+        "pipeline = Pipeline()\n\n\n"
+        "@pipeline.step()\ndef only():\n    return VALUE\n\n\n"
+        "print(pipeline.run())\n"
+    )
+
+    def run() -> str:
+        command = [sys.executable, "-m", "main_pkg"]
+        done = subprocess.run(
+            command, cwd=tmp_path, capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    assert run() == "['only']"
+    assert run() == "[]"
+    (pkg / "helpers.py").write_text("VALUE = 2\n")
+    assert run() == "['only']"
+
+
+def test_pipeline_keeps_inputs_given_as_an_iterator(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pipe = Pipeline()
+
+    @pipe.step(inputs=iter(["out/made.txt"]))
+    def read():
+        assert (tmp_path / "out/made.txt").read_text() == "1"
+
+    @pipe.step(outputs=["out/made.txt"])
+    def write():
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out/made.txt").write_text("1")
+
+    assert pipe.run() == ["write", "read"]
+
+
+def test_pipeline_follows_the_producers_under_a_directory_input(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "raw.txt").write_text("1")
+    pipe = Pipeline()
+
+    @pipe.step(inputs=["out/reports"], outputs=["out/summary.txt"])
+    def summarize():
+        report = (tmp_path / "out/reports/b.txt").read_text()
+        (tmp_path / "out/summary.txt").write_text(report)
+
+    @pipe.step(inputs=["raw.txt"], outputs=["out/reports/b.txt"])
+    def report():
+        (tmp_path / "out/reports").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "out/reports/b.txt").write_text((tmp_path / "raw.txt").read_text())
+
+    assert pipe.run() == ["report", "summarize"]
+    assert pipe.run() == []
+    _edit("raw.txt")
+    assert pipe.run() == ["report", "summarize"]
+    assert (tmp_path / "out/summary.txt").read_text() == "11"
 
 
 def test_pipeline_depot_input_reruns_on_a_new_run(tmp_path, monkeypatch):
