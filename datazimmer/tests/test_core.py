@@ -19,6 +19,7 @@ from datazimmer import (
     Pipeline,
     SchemaError,
     Table,
+    UnfinishedStepError,
     ValidationError,
     cli,
     entity_metadata,
@@ -233,6 +234,64 @@ def test_pipeline_runs_named_steps_on_their_inputs_as_they_are(tmp_path, monkeyp
     assert pipe.run(["c"], upstream=False) == ["c"]  # its upstream ran since
     with pytest.raises(PipelineError, match="take step names"):
         pipe.run(upstream=False)
+
+
+def _dies_midway(tmp_path, monkeypatch) -> tuple[Pipeline, dict, Table]:
+    """``build`` writes five rows through a record writer, dying after three while
+    ``fail["on"]``; ``total`` counts them."""
+    monkeypatch.chdir(tmp_path)
+    rows, totals = Table(Thing, "data/rows"), Table(Thing, "data/totals")
+    pipe, fail = Pipeline(), {"on": False}
+
+    @pipe.step(outputs=[rows])
+    def build():
+        rows.purge()
+        with rows.get_record_writer() as writer:
+            for i in range(5):
+                if fail["on"] and i == 3:
+                    raise RuntimeError("parse died")
+                writer.add_to_batch({"tid": str(i), "n": i})
+
+    @pipe.step(inputs=[rows], outputs=[totals])
+    def total():
+        totals.write(pl.DataFrame({"tid": ["all"], "n": [rows.collect().height]}))
+
+    return pipe, fail, totals
+
+
+def test_a_no_upstream_run_refuses_an_upstream_that_did_not_finish(
+    tmp_path, monkeypatch
+):
+    pipe, fail, totals = _dies_midway(tmp_path, monkeypatch)
+    pipe.run()
+    fail["on"] = True
+    with pytest.raises(RuntimeError, match="parse died"):
+        pipe.run(["build"], force=True)
+    with pytest.raises(UnfinishedStepError, match=r"\['build'\]"):
+        pipe.run(["total"], upstream=False)
+    assert totals.collect()["n"].to_list() == [5]
+    assert (pipe.unfinished(pipe.tables), pipe.unfinished([totals])) == (["build"], [])
+    fail["on"] = False
+    assert pipe.run(["build"]) == ["build"]
+    assert pipe.run(["total"], upstream=False) == []  # made from the same fingerprint
+
+
+def test_publish_refuses_and_validate_warns_of_an_unfinished_step(
+    tmp_path, monkeypatch, capsys
+):
+    pipe, fail, _ = _dies_midway(tmp_path, monkeypatch)
+    (tmp_path / "pyproject.toml").write_text(PYPROJECT)
+    monkeypatch.setattr(cli, "_load_pipeline", lambda config: pipe)
+    pipe.run()
+    fail["on"] = True
+    with pytest.raises(RuntimeError, match="parse died"):
+        pipe.run(["build"], force=True)
+    with pytest.raises(UnfinishedStepError, match=r"\['build'\]"):
+        main(["publish"])
+    assert main(["validate"]) == 0
+    assert main(["sql", "--constr", f"sqlite:///{tmp_path / 'db.sqlite'}"]) == 0
+    warned = capsys.readouterr().err
+    assert warned.count("['build'] started and did not finish") == 2
 
 
 def test_pipeline_reruns_a_step_whose_path_output_is_gone(tmp_path, monkeypatch):

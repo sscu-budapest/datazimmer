@@ -98,7 +98,7 @@ An input is a `Table`, a `Depot` or a `DzAswan` collector, a path, or another st
 - A depot is its saved run ids: a saved aswan run never changes, so a new run re-runs the steps reading the depot without reading a byte of it. A collector input is its depot; `Depot(name)` names one no collector fills, such as a past collection kept read-only. A depot with no saved run fails the step.
 - An output path counts by its presence, as a table does: deleting it, or every file in it, re-runs its step; editing a file in it does not. Whether an output is current is its step's fingerprint, so the pipeline never reads an output's bytes to decide.
 
-`dz run <steps…>` runs the named steps and the stale steps their inputs come from, transitively, so they read current inputs; an unknown name fails before any step runs. `--downstream` adds the steps reading their outputs, transitively, with those steps' own stale upstream. `--no-upstream` runs none of the upstream and takes the inputs as they are: each step's fingerprint takes in the fingerprints its inputs were last made with, so a step run this way runs again once its upstream's fingerprint changes (an upstream re-run under `--force` or for missing outputs records the same one). `--downstream` and `--no-upstream` take step names. `--force` re-runs the named steps and, with `--downstream`, their dependents, never the upstream added for them.
+`dz run <steps…>` runs the named steps and the stale steps their inputs come from, transitively, so they read current inputs; an unknown name fails before any step runs. `--downstream` adds the steps reading their outputs, transitively, with those steps' own stale upstream. `--no-upstream` runs none of the upstream and takes the inputs as they are: each step's fingerprint takes in the fingerprints its inputs were last made with, so a step run this way runs again once its upstream's fingerprint changes (an upstream re-run under `--force` or for missing outputs records the same one). `--downstream` and `--no-upstream` take step names, and `--no-upstream` refuses while a step its inputs come from started its last run and did not finish, since that step's outputs may be partial. `--force` re-runs the named steps and, with `--downstream`, their dependents, never the upstream added for them.
 
 ### Validate, publish, consume
 
@@ -157,10 +157,10 @@ Credentials are the standard env vars (`AWS_ACCESS_KEY_ID`, `ZENODO_TOKEN`, …)
 dz init <name>            # scaffold a new project
 dz run [steps…]           # execute the pipeline or the named steps, skipping unchanged steps [--force] [--downstream] [--no-upstream]
 dz collect [names…]       # run due collectors, or the named ones [--force] [--status] [--resume]
-dz validate               # index uniqueness + foreign-key integrity
-dz sql [--constr URL]     # load all tables into a relational database
+dz validate               # index uniqueness + foreign-key integrity; warns of an unfinished step's tables
+dz sql [--constr URL]     # load all tables into a relational database; warns the same
 dz draw [--out PATH]      # write a Mermaid ER diagram
-dz publish                # upload tables + manifest to the remote
+dz publish                # upload tables + manifest to the remote; refused while a step producing them is unfinished
 dz pull <source>          # download a published project into the cache
 dz schema export          # JSON Schema per entity
 dz schema codegen <src>   # Entity classes from a published manifest

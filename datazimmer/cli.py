@@ -13,8 +13,9 @@ from typing import Annotated
 from protocli import FILES, Complete, Dispatcher
 
 from .config import Config, ConfigError
-from .pipeline import Pipeline
+from .pipeline import Pipeline, UnfinishedStepError
 from .sql import DEFAULT_DB, DEFAULT_ERD
+from .table import Table
 
 
 def _dependency_sources() -> list[str]:
@@ -93,11 +94,13 @@ def _cmd_collect(
 
 
 def _cmd_publish() -> None:
-    """Upload tables + manifest to the remote."""
+    """Upload tables + manifest to the remote; refused while a step producing
+    one of them did not finish its last run."""
     from .remote import publish
 
     config = Config.load()
-    manifest = publish(config, _load_pipeline(config).output_tables)
+    tables = _finished_tables(config, outputs=True, refuse=True)
+    manifest = publish(config, tables)
     print(f"published {config.name} v{config.version}: {list(manifest.tables)}")
 
 
@@ -120,22 +123,24 @@ def _cmd_pull(
 
 
 def _cmd_validate() -> None:
-    """Check index uniqueness + foreign-key integrity."""
+    """Check index uniqueness + foreign-key integrity; warns of tables a step that
+    did not finish its last run produces."""
     from .validate import validate
 
-    validate(_load_pipeline(Config.load()).tables)
+    validate(_finished_tables(Config.load(), outputs=False, refuse=False))
     print("ok")
 
 
 def _cmd_sql(*, constr: str = DEFAULT_DB) -> None:
-    """Load all tables into a relational database.
+    """Load all tables into a relational database; warns of tables a step that did
+    not finish its last run produces.
 
     Args:
         constr: SQLAlchemy connection string
     """
     from .sql import to_sql
 
-    to_sql(_load_pipeline(Config.load()).tables, constr)
+    to_sql(_finished_tables(Config.load(), outputs=False, refuse=False), constr)
     print(f"loaded into {constr}")
 
 
@@ -201,6 +206,19 @@ def _cmd_init(name: str) -> int | None:
     pyproj = dest / "pyproject.toml"
     pyproj.write_text(pyproj.read_text().replace("{{name}}", name))
     print(f"created {dest}")
+
+
+def _finished_tables(config: Config, *, outputs: bool, refuse: bool) -> list[Table]:
+    """The pipeline's output tables, or all its tables, once no step producing
+    one is unfinished: refused with UnfinishedStepError, or warned of."""
+    pipeline = _load_pipeline(config)
+    tables = pipeline.output_tables if outputs else pipeline.tables
+    if steps := pipeline.unfinished(tables, state_dir=config.state_dir):
+        error = UnfinishedStepError(steps)
+        if refuse:
+            raise error
+        print(f"warning: {error}", file=sys.stderr)
+    return tables
 
 
 def _load_pipeline(config: Config) -> Pipeline:

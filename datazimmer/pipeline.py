@@ -18,9 +18,12 @@ A step is skipped when its fingerprint — its code plus the fingerprints of its
 inputs — matches its last successful run and its outputs are still present: a
 table holding a file, a path naming a file or a directory holding one. Step
 fingerprints propagate downstream, so editing an upstream step re-runs every
-dependent. A step's fingerprint is cleared before it starts and recorded as soon
-as it succeeds, in ``HASH_FILE`` under the state dir (``config.STATE_DIR``), so a
-failed or interrupted run never leaves a stale fingerprint behind.
+dependent. A step is marked unfinished before it starts and its fingerprint is
+recorded as soon as it succeeds, in ``HASH_FILE`` under the state dir
+(``config.STATE_DIR``), so a failed or interrupted run never leaves a stale
+fingerprint behind. What reads a step's outputs without running it first
+(``run(upstream=False)``, ``dz publish``) refuses while that step is unfinished,
+as its outputs may be partial; ``dz validate`` and ``dz sql`` warn.
 
 A step's code is the source of the module defining it and of every module of
 the same top-level package that it imports, transitively (static ``import``
@@ -64,6 +67,8 @@ from .config import STATE_DIR
 from .table import Table
 
 HASH_FILE = "step_hashes.json"
+# a step's entry in HASH_FILE while it runs, and after it failed
+_UNFINISHED = None
 
 Output = Table | Path
 
@@ -81,6 +86,18 @@ class Step:
 
 class PipelineError(Exception):
     pass
+
+
+class UnfinishedStepError(PipelineError):
+    """A read of outputs whose producing steps started their last run and did not
+    finish."""
+
+    def __init__(self, steps: list[str]) -> None:
+        super().__init__(
+            f"steps {steps} started and did not finish, so their outputs may be"
+            " partial: run them first"
+        )
+        self.steps = steps
 
 
 class Pipeline:
@@ -142,8 +159,12 @@ class Pipeline:
         todo = _reach(targets, deps) if upstream else targets
         code = _Code(self.steps)
         hash_path = Path(state_dir) / HASH_FILE
+        stored = _load(hash_path)
+        if not upstream:
+            read = {d for t in targets for d in deps[t]} - targets
+            if unfinished := _unfinished(read, stored):
+                raise UnfinishedStepError(unfinished)
         hash_path.parent.mkdir(parents=True, exist_ok=True)
-        stored: dict = json.loads(hash_path.read_text()) if hash_path.exists() else {}
 
         ran: list[str] = []
         for step in order:
@@ -154,13 +175,22 @@ class Pipeline:
             unchanged = stored.get(step.name) == fp
             if not forced and unchanged and all(map(_present, step.outputs)):
                 continue
-            stored.pop(step.name, None)
+            stored[step.name] = _UNFINISHED
             _save(hash_path, stored)
             step.fn()
             stored[step.name] = fp
             _save(hash_path, stored)
             ran.append(step.name)
         return ran
+
+    def unfinished(
+        self, reads: Iterable, *, state_dir: Path | str = STATE_DIR
+    ) -> list[str]:
+        """The steps producing what ``reads`` (tables, paths, steps) holds whose
+        last run started and did not finish, so their outputs may be partial."""
+        sources = self._sources(tuple(reads), self._producers())
+        stored = _load(Path(state_dir) / HASH_FILE)
+        return _unfinished({s.name for s in sources}, stored)
 
     def _producers(self) -> dict[Path, Step]:
         producers: dict[Path, Step] = {}
@@ -191,9 +221,13 @@ class Pipeline:
         return None
 
     def _deps(self, step: Step, producers: dict[Path, Step]) -> list[Step]:
-        deps = [self._upstream(inp, producers) for inp in step.inputs]
-        deps += (s for inp in step.inputs for s in _under(inp, producers))
-        return [d for d in deps if d is not None and d is not step]
+        return [d for d in self._sources(step.inputs, producers) if d is not step]
+
+    def _sources(self, inputs: tuple, producers: dict[Path, Step]) -> list[Step]:
+        """The steps what ``inputs`` holds comes from."""
+        sources = [self._upstream(inp, producers) for inp in inputs]
+        sources += (s for inp in inputs for s in _under(inp, producers))
+        return [s for s in sources if s is not None]
 
     def _topo_sort(self) -> list[Step]:
         producers = self._producers()
@@ -229,10 +263,10 @@ class Pipeline:
         for inp in sorted(step.inputs, key=_input_key):
             for under in _under(inp, producers):
                 if under is not step:
-                    h.update(stored.get(under.name, "").encode("utf-8"))
+                    h.update((stored.get(under.name) or "").encode("utf-8"))
             upstream = self._upstream(inp, producers)
             if upstream is not None and upstream is not step:
-                h.update(stored.get(upstream.name, "").encode("utf-8"))
+                h.update((stored.get(upstream.name) or "").encode("utf-8"))
             elif (depot := _as_depot(inp)) is not None:
                 h.update(_runs_digest(step, depot).encode("utf-8"))
             elif not _is_step_ref(inp):
@@ -389,6 +423,14 @@ def _runs_digest(step: Step, depot: Depot) -> str:
 
 def _unique(tables: Iterable[Table]) -> list[Table]:
     return list({_path(t): t for t in tables}.values())
+
+
+def _load(hash_path: Path) -> dict[str, str | None]:
+    return json.loads(hash_path.read_text()) if hash_path.exists() else {}
+
+
+def _unfinished(names: Iterable[str], stored: dict[str, str | None]) -> list[str]:
+    return sorted(n for n in names if n in stored and stored[n] is _UNFINISHED)
 
 
 def _save(hash_path: Path, stored: dict) -> None:

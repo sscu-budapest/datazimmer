@@ -6,7 +6,7 @@ foreign-key integrity, and publish versioned datasets to a remote.
 
 from .aswan_integration import CollectError, Depot, DzAswan
 from .config import Config, ConfigError, Dependency, RemoteConfig
-from .pipeline import Pipeline, PipelineError, Step
+from .pipeline import Pipeline, PipelineError, Step, UnfinishedStepError
 from .remote import (
     Manifest,
     fetch_manifest,
@@ -58,6 +58,7 @@ __all__ = [
     "SchemaError",
     "Step",
     "Table",
+    "UnfinishedStepError",
     "ValidationError",
     "build_metadata",
     "draw",
