@@ -24,28 +24,57 @@ def _dependency_sources() -> list[str]:
         return []
 
 
+def _step_names() -> list[str]:
+    try:
+        return [step.name for step in _load_pipeline(Config.load()).steps]
+    except ConfigError:
+        return []
+
+
 Source = Annotated[str, Complete(_dependency_sources)]
+StepName = Annotated[str, Complete(_step_names)]
 OutPath = Annotated[str, FILES]
 
 
-def _cmd_run(*, force: bool = False) -> None:
+def _cmd_run(
+    *steps: StepName,
+    force: bool = False,
+    downstream: bool = False,
+    no_upstream: bool = False,
+) -> None:
     """Execute the pipeline, skipping unchanged steps.
 
     Args:
-        force: re-run every step
+        steps: run these and the steps their inputs come from; every step when
+            none are named
+        force: re-run the named steps (every step when none are named) and,
+            with --downstream, their dependents
+        downstream: also run the steps reading the named steps' outputs,
+            transitively
+        no_upstream: take the named steps' inputs as they are, running no
+            other step for them
     """
     config = Config.load()
-    ran = _load_pipeline(config).run(force=force, state_dir=config.state_dir)
+    ran = _load_pipeline(config).run(
+        steps,
+        force=force,
+        downstream=downstream,
+        upstream=not no_upstream,
+        state_dir=config.state_dir,
+    )
     print(f"ran: {ran}" if ran else "nothing to run (all steps up to date)")
 
 
-def _cmd_collect(*names: str, force: bool = False, status: bool = False) -> int | None:
+def _cmd_collect(
+    *names: str, force: bool = False, status: bool = False, resume: bool = False
+) -> int | None:
     """Run the due collectors of the modules listed under ``collectors``.
 
     Args:
         names: depots to collect now, whatever their cadence
         force: run every collector with a cadence, due or not
         status: print each collector's cadence, last attempt and due state; run none
+        resume: continue the named depots' interrupted runs instead of starting new ones
     """
     from .aswan_integration import collect, collector_states
 

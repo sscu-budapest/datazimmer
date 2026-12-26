@@ -1,5 +1,8 @@
 """Focused unit tests for config, pipeline, table, validate and the CLI."""
 
+import sys
+from importlib import import_module
+from pathlib import Path
 from typing import Annotated, Literal
 
 import polars as pl
@@ -7,6 +10,8 @@ import pytest
 
 from datazimmer import (
     Config,
+    Depot,
+    DzAswan,
     Entity,
     Index,
     Pipeline,
@@ -21,9 +26,11 @@ from datazimmer import (
     validate,
 )
 from datazimmer.cli import main
-from datazimmer.config import ConfigError
-from datazimmer.pipeline import PipelineError
+from datazimmer.config import STATE_DIR, ConfigError
+from datazimmer.pipeline import HASH_FILE, PipelineError
 from datazimmer.remote import Manifest, TableManifest
+
+validate_module = import_module("datazimmer.validate")  # the function shadows it
 
 PYPROJECT = """
 [project]
@@ -148,6 +155,177 @@ def test_pipeline_step_ordering_dependency(tmp_path, monkeypatch):
     assert pipe.run() == []  # both skip when unchanged
 
 
+def test_pipeline_rejects_unknown_input():
+    with pytest.raises(PipelineError, match="input 42"):
+        Pipeline().step(inputs=[42])(lambda: None)
+    with pytest.raises(PipelineError, match="output 42"):
+        Pipeline().step(outputs=[42])(lambda: None)
+
+
+def _chain(tmp_path, monkeypatch) -> Pipeline:
+    """``a`` (reads raw.txt) -> ``b`` -> ``c`` (writes out/c/), and ``d`` (reads
+    other.txt, writes out/d.txt) beside them."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "raw.txt").write_text("1")
+    (tmp_path / "other.txt").write_text("1")
+    ta, tb = Table(Thing, "data/a"), Table(Thing, "data/b")
+    pipe = Pipeline()
+
+    @pipe.step(inputs=["raw.txt"], outputs=[ta])
+    def a():
+        ta.write(pl.DataFrame({"tid": ["x"], "n": [1]}))
+
+    @pipe.step(inputs=[ta], outputs=[tb])
+    def b():
+        tb.write(ta.collect())
+
+    @pipe.step(inputs=[tb], outputs=["out/c"])
+    def c():
+        (tmp_path / "out/c").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "out/c/report.md").write_text("report")
+
+    @pipe.step(inputs=["other.txt"], outputs=["out/d.txt"])
+    def d():
+        (tmp_path / "out/d.txt").write_text("d")
+
+    return pipe
+
+
+def _edit(path: str) -> None:
+    Path(path).write_text(Path(path).read_text() + "1")
+
+
+def test_pipeline_runs_named_steps_with_their_stale_upstream(tmp_path, monkeypatch):
+    pipe = _chain(tmp_path, monkeypatch)
+    assert pipe.run(["b"]) == ["a", "b"]
+    assert pipe.run(["b"]) == []
+    assert pipe.run(["c", "b"]) == ["c"]
+    for path in ("raw.txt", "other.txt"):
+        _edit(path)
+    assert pipe.run(["c"]) == ["a", "b", "c"]
+    assert pipe.run(["c"], force=True) == ["c"]  # never the upstream
+    assert pipe.run() == ["d"]
+    with pytest.raises(PipelineError, match=r"no steps \['e'\]"):
+        pipe.run(["b", "e"])
+
+
+def test_pipeline_runs_the_dependents_of_named_steps(tmp_path, monkeypatch):
+    pipe = _chain(tmp_path, monkeypatch)
+    pipe.run()
+    _edit("raw.txt")
+    assert pipe.run(["a"]) == ["a"]
+    assert pipe.run(["a"], downstream=True) == ["b", "c"]
+    assert pipe.run(["b"], downstream=True, force=True) == ["b", "c"]
+    with pytest.raises(PipelineError, match="take step names"):
+        pipe.run(downstream=True)
+
+
+def test_pipeline_runs_named_steps_on_their_inputs_as_they_are(tmp_path, monkeypatch):
+    pipe = _chain(tmp_path, monkeypatch)
+    pipe.run()
+    (tmp_path / STATE_DIR / HASH_FILE).unlink()  # outputs made outside the pipeline
+    assert pipe.run(["c"], upstream=False) == ["c"]
+    assert pipe.run(["c"], upstream=False) == []
+    assert pipe.run(["b"]) == ["a", "b"]
+    assert pipe.run(["c"], upstream=False) == ["c"]  # its upstream ran since
+    with pytest.raises(PipelineError, match="take step names"):
+        pipe.run(upstream=False)
+
+
+def test_pipeline_reruns_a_step_whose_path_output_is_gone(tmp_path, monkeypatch):
+    pipe = _chain(tmp_path, monkeypatch)
+    pipe.run()
+    (tmp_path / "out/c/report.md").unlink()
+    (tmp_path / "out/d.txt").unlink()
+    assert pipe.run() == ["c", "d"]  # an empty directory is no output
+    assert pipe.run() == []
+
+
+def test_pipeline_orders_a_path_input_after_its_producer(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pipe = Pipeline()
+
+    @pipe.step(inputs=["out/report/table.csv"])
+    def read():
+        assert (tmp_path / "out/report/table.csv").read_text() == "1"
+
+    @pipe.step(outputs=["out/report"])
+    def write():
+        (tmp_path / "out/report").mkdir(parents=True)
+        (tmp_path / "out/report/table.csv").write_text("1")
+
+    assert pipe.run() == ["write", "read"]
+
+
+STEP_PACKAGE = {
+    "__init__.py": "",
+    "pipe.py": "from datazimmer import Pipeline\n\npipeline = Pipeline()\n",
+    "deep.py": "SCALE = 1\n",
+    "helpers.py": "from .deep import SCALE\n\n\ndef value():\n    return SCALE\n",
+    "a.py": (
+        "from .pipe import pipeline\n\n\n"
+        "@pipeline.step()\ndef a():\n    from .helpers import value\n\n    value()\n\n\n"
+        "@pipeline.step()\ndef a2():\n    pass\n"
+    ),
+    "b.py": "from .pipe import pipeline\n\n\n@pipeline.step()\ndef b():\n    pass\n",
+}
+
+
+def test_pipeline_reruns_steps_reaching_an_edited_module(tmp_path, monkeypatch):
+    pkg = tmp_path / "fp_pkg"
+    pkg.mkdir()
+    for name, text in STEP_PACKAGE.items():
+        (pkg / name).write_text(text)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        import_module("fp_pkg.a"), import_module("fp_pkg.b")
+        pipe = import_module("fp_pkg.pipe").pipeline
+
+        def edit(name: str, old: str, new: str) -> list[str]:
+            (pkg / name).write_text((pkg / name).read_text().replace(old, new))
+            return pipe.run()
+
+        assert pipe.run() == ["a", "a2", "b"]
+        assert pipe.run() == []
+        assert edit("deep.py", "1", "2") == ["a", "a2"]  # reached through helpers
+        assert edit("a.py", "pass", "return") == ["a2"]  # another step: only itself
+        assert edit("b.py", "pass", "return") == ["b"]
+    finally:
+        for name in [m for m in sys.modules if m.partition(".")[0] == "fp_pkg"]:
+            del sys.modules[name]
+
+
+def test_pipeline_depot_input_reruns_on_a_new_run(tmp_path, monkeypatch):
+    pytest.importorskip("aswan")
+    from aswan.constants import DEPOT_ROOT_ENV_VAR
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(DEPOT_ROOT_ENV_VAR, str(tmp_path / "depots"))
+
+    class Collector(DzAswan):
+        name = "probe-depot"
+
+    pipe = Pipeline()
+
+    @pipe.step(inputs=[Collector])
+    def parse():
+        pass
+
+    @pipe.step(inputs=[Depot(Collector.name)])
+    def parse_again():
+        pass
+
+    with pytest.raises(PipelineError, match="no saved runs"):
+        pipe.run()
+    runs = tmp_path / "depots" / Collector.name / "runs"
+    (runs / "1.0-a").mkdir(parents=True)
+    assert pipe.run() == ["parse", "parse_again"]
+    assert pipe.run() == []
+    (runs / "2.0-b").mkdir()
+    assert pipe.run() == ["parse", "parse_again"]
+
+
 def test_validate_duplicate_index(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     table = Table(Thing, "data/thing")
@@ -208,6 +386,9 @@ def test_cli_init_and_run(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path / "proj")
     assert main(["run"]) == 0  # template pipeline builds records
+    assert main(["run", "build", "--downstream", "--no-upstream", "--force"]) == 0
+    with pytest.raises(PipelineError, match="no steps"):
+        main(["run", "nope"])
     assert main(["validate"]) == 0
 
 

@@ -73,28 +73,38 @@ breeds.replace(df)        # upsert on the index, composite or not
 lf = breeds.read()        # polars LazyFrame
 ```
 
-Files stay sorted by the entity's index.
+Files stay sorted by the entity's index. A write fails on a missing or unexpected column, an unknown category, or a null in a non-nullable column. `get_record_writer()` batches dicts into the table's dtypes (a key a record lacks is null), so a column whose first values are all null still takes its later values; `get_df_writer()` batches frames.
 
 ### Pipeline — explicit steps, hash-based skipping
 
 ```python
-from datazimmer import Pipeline
+from datazimmer import Depot, Pipeline
 pipeline = Pipeline()
 
 @pipeline.step(outputs=[breeds, dogs])
 def seed(): ...
 
-@pipeline.step(inputs=[dogs], outputs=[breed_wins])
+@pipeline.step(inputs=[dogs, Depot("kennel-club-2019")], outputs=[breed_wins])
 def aggregate(): ...
+
+@pipeline.step(inputs=[breed_wins], outputs=["reports/wins"])  # a directory
+def report(): ...
 ```
 
-An input is a `Table`, a path, or another step. `dz run` runs the steps in dependency order and skips one whose source and inputs are unchanged since it last succeeded and whose outputs exist, so editing a step re-runs it and everything downstream. Fingerprints are kept in the project's state dir (`config.STATE_DIR`).
+An input is a `Table`, a `Depot` or a `DzAswan` collector, a path, or another step; an output is a `Table` or a path (a file or a directory). `dz run` runs the steps in dependency order and skips one whose code and inputs are unchanged since it last succeeded and whose outputs exist: a table holding a file, a path naming a file or a directory holding one. Fingerprints are kept in the project's state dir (`config.STATE_DIR`).
+
+- A step's code is the source of its module and of every module of the same top-level package it imports, directly or through others, less the other steps' functions: editing a helper re-runs each step that can reach it, editing a step re-runs that step, and either re-runs everything downstream.
+- A produced table or path, or a path under a produced directory, carries its producer's fingerprint and orders the step after it; any other table or path is a digest of its files.
+- A depot is its saved run ids: a saved aswan run never changes, so a new run re-runs the steps reading the depot without reading a byte of it. A collector input is its depot; `Depot(name)` names one no collector fills, such as a past collection kept read-only. A depot with no saved run fails the step.
+- An output path counts by its presence, as a table does: deleting it, or every file in it, re-runs its step; editing a file in it does not. Whether an output is current is its step's fingerprint, so the pipeline never reads an output's bytes to decide.
+
+`dz run <steps…>` runs the named steps and the stale steps their inputs come from, transitively, so they read current inputs; an unknown name fails before any step runs. `--downstream` adds the steps reading their outputs, transitively, with those steps' own stale upstream. `--no-upstream` runs none of the upstream and takes the inputs as they are: each step's fingerprint takes in the fingerprints its inputs were last made with, so a step run this way runs again once its upstream does. `--force` re-runs the named steps and, with `--downstream`, their dependents, never the upstream added for them.
 
 ### Validate, publish, consume
 
 ```python
 from datazimmer import Config, validate, publish, load, load_dependency
-validate([breeds, dogs])                                  # uniqueness + FK integrity
+validate([breeds, dogs])                                  # uniqueness + FK integrity, in bounded memory
 publish(Config.load(), [breeds, dogs])                    # versioned upload + manifest
 lf = load("s3://bucket/datasets/dogshow", "breeds")       # lazy scan (local/s3/http)
 lf = load_dependency(Config.load(), "elections", "precincts")  # a [tool.datazimmer.dependencies] entry
@@ -143,8 +153,8 @@ Credentials are the standard env vars (`AWS_ACCESS_KEY_ID`, `ZENODO_TOKEN`, …)
 
 ```bash
 dz init <name>            # scaffold a new project
-dz run [--force]          # execute the pipeline, skipping unchanged steps
-dz collect [names…]       # run due collectors, or the named ones [--force] [--status]
+dz run [steps…]           # execute the pipeline or the named steps, skipping unchanged steps [--force] [--downstream] [--no-upstream]
+dz collect [names…]       # run due collectors, or the named ones [--force] [--status] [--resume]
 dz validate               # index uniqueness + foreign-key integrity
 dz sql [--constr URL]     # load all tables into a relational database
 dz draw [--out PATH]      # write a Mermaid ER diagram
