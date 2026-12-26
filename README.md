@@ -122,12 +122,14 @@ class Lichess(DzAswan):
     cadence = "1h"                    # count + unit of CADENCE_UNITS; unset = only when named
     starters = {GetTournaments: ["https://lichess.org/api/tournament"]}
 
-@pipeline.step(outputs=[tournaments])
+@pipeline.step(inputs=[Lichess], outputs=[tournaments])   # re-runs on each new depot run
 def parse():
     tournaments.write(pl.DataFrame([e.content for e in Lichess().events(GetTournaments)]))
 ```
 
 `dz collect` imports the `collectors` modules and runs every collector whose cadence has passed since its last attempt, into the aswan depot root (`ASWAN_DEPOT_ROOT`); with `ASWAN_REMOTE` set, it pulls the depot first and pushes it after. A failed run counts as an attempt, so a broken collector retries once per cadence. Call it from a timer (cron, systemd) as often as the shortest cadence needs.
+
+A run that was interrupted before it was saved stays in the depot's current run. `dz collect --resume <names…>` (`DzAswan.resume()`) continues it, collecting the urls it left in progress, unvisited or failed to connect, and saves it as one run; a new `run()` would start over instead.
 
 ## Configuration (`pyproject.toml`)
 

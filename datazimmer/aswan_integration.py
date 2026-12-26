@@ -92,9 +92,7 @@ class DzAswan:
     def run(self, remote: str | None = None) -> None:
         """Collect; with a remote (argument or aswan's remote env var) set, pull
         the depot first and push it after."""
-        from aswan.constants import REMOTE_ENV_VAR
-
-        remote = remote or os.environ.get(REMOTE_ENV_VAR)
+        remote = _remote(remote)
         self.prepare_run()
         self._register()
         if remote:
@@ -102,11 +100,20 @@ class DzAswan:
             self.depot.pull(remote)
             self.depot.current.purge()
         self.project.run(urls_to_overwrite=self.starters)
-        self.depot.save_current()
-        if remote:
-            logger.info("pushing depot %s", self.name)
-            self.depot.push(remote)
-        self.depot.current.purge()
+        self._save(remote)
+
+    def resume(self, remote: str | None = None) -> None:
+        """Continue the depot's interrupted run: collect the urls it left in
+        progress, unvisited or failed to connect, then save it as one run, and
+        push it with a remote set."""
+        current = self.depot.current
+        if not current.run_ctx.exists() or current.is_test():
+            raise CollectError(f"depot {self.name!r} has no interrupted run")
+        remote = _remote(remote)
+        self.prepare_run()
+        self._register()
+        self.project.continue_run(conn_error=True, sess_broken=True)
+        self._save(remote)
 
     def events(self, handler, only_successful: bool = True, only_latest: bool = True):
         self._register()
@@ -122,6 +129,13 @@ class DzAswan:
             return
         self.project.register_module(import_module(type(self).__module__))
         self._registered = True
+
+    def _save(self, remote: str | None) -> None:
+        self.depot.save_current()
+        if remote:
+            logger.info("pushing depot %s", self.name)
+            self.depot.push(remote)
+        self.depot.current.purge()
 
 
 @dataclass(frozen=True)
@@ -177,12 +191,19 @@ def collector_states(config: Config, now: float | None = None) -> list[Collector
 
 
 def collect(
-    config: Config, names: Sequence[str] = (), *, force: bool = False
+    config: Config,
+    names: Sequence[str] = (),
+    *,
+    force: bool = False,
+    resume: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Run the named collectors, else the due ones (with ``force``, every one
-    with a cadence); a failure is logged and the rest still run.
+    with a cadence); with ``resume``, the named ones resume their interrupted
+    runs instead. A failure is logged and the rest still run.
 
     Returns the names run and the names that failed."""
+    if resume and not names:
+        raise CollectError("resume takes the names of the collectors to resume")
     states = {s.collector.name: s for s in collector_states(config)}
     if unknown := sorted(set(names) - states.keys()):
         raise CollectError(f"no collector for {unknown} in {config.collectors}")
@@ -195,11 +216,18 @@ def collect(
         name = state.collector.name
         _write_attempt(config, name, time.time())
         try:
-            state.collector().run()
+            collector = state.collector()
+            (collector.resume if resume else collector.run)()
         except Exception:
             logger.exception("collector %s failed", name)
             failed.append(name)
     return [s.collector.name for s in todo], failed
+
+
+def _remote(remote: str | None) -> str | None:
+    from aswan.constants import REMOTE_ENV_VAR
+
+    return remote or os.environ.get(REMOTE_ENV_VAR)
 
 
 def _is_due(cls: type[DzAswan], last_attempt: float | None, now: float) -> bool:

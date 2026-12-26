@@ -83,7 +83,7 @@ def _cmd_collect(
         for state in collector_states(config):
             print(state)
         return None
-    ran, failed = collect(config, names, force=force)
+    ran, failed = collect(config, names, force=force, resume=resume)
     print(f"ran: {ran}" if ran else "nothing due")
     if failed:
         print(f"failed: {failed}", file=sys.stderr)

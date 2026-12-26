@@ -29,6 +29,10 @@ class _Probe(DzAswan):
         with LOG.open("a") as f:
             f.write(self.name + "\\n")
 
+    def resume(self, remote=None):
+        with LOG.open("a") as f:
+            f.write("resumed-" + self.name + "\\n")
+
 
 class Hourly(_Probe):
     name = "hourly"
@@ -90,3 +94,10 @@ def test_collect_named_and_forced(project, capsys):
     assert _collected(project) == ["stopped", "hourly"]
     with pytest.raises(CollectError, match="no collector"):
         main(["collect", "nope"])
+
+
+def test_collect_resume_named(project):
+    assert main(["collect", "--resume", "stopped"]) == 0
+    assert _collected(project) == ["resumed-stopped"]
+    with pytest.raises(CollectError, match="names"):
+        main(["collect", "--resume"])

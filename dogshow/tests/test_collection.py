@@ -7,7 +7,9 @@ dedup on push/pull).
 
 import aswan
 import pytest
+from datazimmer import CollectError
 
+from src import collection
 from src.collection import (
     BreedPageHandler,
     KennelHandler,
@@ -42,6 +44,27 @@ def test_collects_every_handler(project):
     assert len(results) == 5
 
     assert len(col.depot.get_all_run_ids()) == 1  # one committed run
+
+
+def test_resume_finishes_an_interrupted_run(project):
+    with pytest.raises(CollectError, match="no interrupted run"):
+        get_collector().resume()
+
+    col = get_collector()
+    col.prepare_run()
+    col.project.register_module(collection)
+    with relay_worker():
+        # keep_running=False stops after the starters' batch, with the pages they
+        # cascade to registered but unvisited, like a run killed midway
+        col.project.run(urls_to_overwrite=col.starters, keep_running=False)
+        assert not col.depot.get_all_run_ids()
+        get_collector().resume()
+
+    col = get_collector()
+    assert len(col.depot.get_all_run_ids()) == 1  # one run, the progress kept
+    breeds = [e.content for e in col.events(BreedPageHandler)]
+    assert {b["breed_id"] for b in breeds} == {"lab", "pug", "collie", "dane"}
+    assert sum(len(e.content) for e in col.events(ResultFeedHandler)) == 5
 
 
 def test_push_pull_roundtrip(project, tmp_path):
