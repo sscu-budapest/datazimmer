@@ -6,7 +6,7 @@ context magic.
     lf = elections.read()
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
@@ -29,7 +29,8 @@ T = TypeVar("T")
 class Table:
     """Typed table backed by shackleton's TableRepo.
 
-    Validates schema on every write. Reads return LazyFrames.
+    Every write checks the column set, coerces dtypes and refuses nulls in a
+    non-nullable column. Reads return LazyFrames.
     """
 
     entity: type[Entity]
@@ -42,6 +43,7 @@ class Table:
         self.path = Path(self.path)
         self._columns = get_columns(self.entity)
         self._index_cols = get_index_columns(self.entity)
+        self._required = [c.name for c in self._columns if not c.nullable]
         self._repo = TableRepo(
             root_path=self.path,
             id_col=[c.name for c in self._index_cols] or None,
@@ -101,7 +103,15 @@ class Table:
     def get_record_writer(
         self, batch_size: int = RecordWriter.batch_size
     ) -> RecordWriter:
-        return RecordWriter(self._repo, batch_size, self._validated_extend)
+        """Batches dicts into the table's dtypes, a key a record lacks as null.
+
+        A categorical column is built as strings, so that ``_coerce`` rejects
+        an unknown category instead of the build nulling it."""
+        schema = {
+            name: pl.String() if isinstance(dtype, pl.Enum) else dtype
+            for name, dtype in self.polars_schema.items()
+        }
+        return RecordWriter(self._repo, batch_size, self._validated_extend, schema)
 
     def get_df_writer(
         self, batch_size: int = DfBatchWriter.batch_size
@@ -121,16 +131,18 @@ class Table:
     # --- internals ---
 
     def _prepare(self, df: pl.DataFrame) -> pl.DataFrame:
-        self._validate_columns(df)
-        return self._coerce(df)
+        self._validate_columns(df.columns)
+        df = self._coerce(df)
+        self._validate_nulls(df)
+        return df
 
     def _validated_extend(self, repo: TableRepo, df: pl.DataFrame) -> None:
         """Flush callback for the batch writers: validate + coerce, then extend."""
         repo.extend(self._prepare(df))
 
-    def _validate_columns(self, df: pl.DataFrame) -> None:
+    def _validate_columns(self, columns: Iterable[str]) -> None:
         expected = {c.name for c in self._columns}
-        actual = set(df.columns)
+        actual = set(columns)
         missing = expected - actual
         extra = actual - expected
         errors = []
@@ -151,6 +163,13 @@ class Table:
         if casts:
             df = df.cast(casts)
         return df
+
+    def _validate_nulls(self, df: pl.DataFrame) -> None:
+        counts = df.select(self._required).null_count().row(0, named=True)
+        if nulls := {name: n for name, n in counts.items() if n}:
+            raise SchemaError(
+                f"{self.entity.__name__}: nulls in non-nullable columns {nulls}"
+            )
 
 
 def _dtype_compatible(actual: pl.DataType, expected: pl.DataType) -> bool:

@@ -1,9 +1,10 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import polars as pl
 import pytest
+from shackleton import UnknownKeyError
 
 from datazimmer.schema import Entity, Index
 from datazimmer.table import SchemaError, Table
@@ -25,6 +26,12 @@ class ElectionPrecinct(Entity):
     name: str
     geo_parent: GeographicalUnit
     election: Election
+
+
+class Ballot(Entity):
+    bid: Annotated[int, Index]
+    kind: Literal["postal", "booth"]
+    note: str | None
 
 
 SAMPLE_ELECTIONS = pl.DataFrame(
@@ -155,8 +162,35 @@ def test_record_writer_validates_and_coerces(election_table: Table):
 def test_record_writer_rejects_bad_schema(election_table: Table):
     w = election_table.get_record_writer()
     w.add_to_batch({"eid": "e1", "start_date": datetime(2022, 1, 1), "bonus": 1})
-    with pytest.raises(SchemaError):
+    with pytest.raises(UnknownKeyError, match="bonus"):
         w.close()  # validation happens at flush
+
+
+def test_record_writer_types_batches_by_the_schema(tmp_path: Path):
+    table = Table(Ballot, tmp_path / "ballots")
+    late = [{"bid": i, "kind": "booth", "note": None} for i in range(200)]
+    with table.get_record_writer() as w:
+        for record in [*late, {"bid": 200, "kind": "postal", "note": "late"}]:
+            w.add_to_batch(record)
+    assert table.collect().schema == table.polars_schema
+    assert table.collect()["note"].null_count() == len(late)
+
+    w = table.get_record_writer()
+    w.add_to_batch({"bid": 0, "kind": "mail", "note": None})
+    with pytest.raises(pl.exceptions.InvalidOperationError):
+        w.close()  # an unknown category fails, never turns null
+
+
+def test_writes_reject_nulls_in_non_nullable_columns(tmp_path: Path):
+    table = Table(Ballot, tmp_path / "ballots")
+    with pytest.raises(SchemaError, match=r"non-nullable columns \{'kind': 1\}"):
+        table.write(
+            pl.DataFrame({"bid": [1, 2], "kind": ["booth", None], "note": None})
+        )
+    w = table.get_record_writer()
+    w.add_to_batch({"bid": 1, "note": "no kind"})
+    with pytest.raises(SchemaError, match="non-nullable"):
+        w.close()
 
 
 def test_df_writer_validates(election_table: Table):
