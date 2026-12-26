@@ -129,7 +129,8 @@ class Pipeline:
         and, with ``downstream``, the steps reading their outputs, transitively.
         The targets' upstream, the steps their inputs come from, runs too,
         skipping unchanged, unless ``upstream`` is off: then their inputs are
-        taken as they are, and a target re-runs once the upstream is next run.
+        taken as they are, and a target re-runs once the fingerprint its
+        upstream records changes.
         ``force`` re-runs the targets, never the upstream added for them.
 
         Returns the names of the steps that actually ran.
