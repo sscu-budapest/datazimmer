@@ -9,13 +9,13 @@ dependencies = [
     "polars>=2",
     "protocli",
     "sqlalchemy>=2.0.0",
-    "shackleton",
+    "shackleton>=2.2,<2.3",
     "sqlmermaid",
 ]
 scripts = {datazimmer = "datazimmer.cli:main", dz = "datazimmer.cli:main"}
 
 [project.optional-dependencies]
-collect = ["aswan>=1.0.0"]
+collect = ["aswan>=1.1,<1.2"]
 s3 = ["boto3"]
 zenodo = ["requests"]
 

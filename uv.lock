@@ -4,7 +4,7 @@ requires-python = ">=3.12"
 
 [[package]]
 name = "aswan"
-version = "1.0.0"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "atqo" },
@@ -13,18 +13,18 @@ dependencies = [
     { name = "requests" },
     { name = "sqlalchemy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/6d/69f3492b851262294b36b86ec2ce08ac840ecf10a577ddf9706047f9beb3/aswan-1.0.0.tar.gz", hash = "sha256:591c8fdc14445b6792223356c6454689901f81a4f87c2c40a2f5b42a61ef95e2", size = 50485, upload-time = "2026-10-20T10:36:36.889Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ae/1f/75ae71ee1d13afec9362c0bf027682d29511bae2f68bab4d83178866df0a/aswan-1.1.0.tar.gz", hash = "sha256:8daeae2603134dbefee8e19388552e072199eb09eaa6dd32d9083c03e93e98a5", size = 68581, upload-time = "2026-12-27T01:18:21.261Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/38/2663dd90e6e9d6cb01a34736e4cde98634a2d81e616c7304cde98d4be493/aswan-1.0.0-py3-none-any.whl", hash = "sha256:e656935f8b59a85984d91564e835a47efa866b0f8d2a69d7799d8dce2ecff493", size = 62490, upload-time = "2026-10-20T10:36:35.702Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/9e/a614b335c018a8f149f5bd877b29210ef23fb0f2deb368c79703dba9d96d/aswan-1.1.0-py3-none-any.whl", hash = "sha256:3d9f7b169551d553da1f84cf9f6227a05e581a7c2a2b9852959de676f3634b8f", size = 80016, upload-time = "2026-12-27T01:18:20.317Z" },
 ]
 
 [[package]]
 name = "atqo"
-version = "2.1.0"
+version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f0/ff/19e3bdb960cbc93d7fb90094179cf78b04663872e333c18983407f547eba/atqo-2.1.0.tar.gz", hash = "sha256:19fa5f3ac710e363396bcaed89b1b879c4d08882084fa9236460c722bc28fe9d", size = 38064, upload-time = "2026-10-20T10:02:58.163Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/ea/8fd814c211a58dcf779e37ca7ee5771bbadfae3ef7f9a9a26242ac374060/atqo-3.0.0.tar.gz", hash = "sha256:5b4e75712eebde2ca674bd4d7fe7d00d386a730e360de336c8d8153334b4febf", size = 46399, upload-time = "2026-12-27T00:58:40.664Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/4d/faffc462039f01c569855db50c8147e7bac3a310f794522593f38b040089/atqo-2.1.0-py3-none-any.whl", hash = "sha256:ec095120e5757f08471d395e62b2644d636a381d72b2faae3ce4f54d40244cb9", size = 34606, upload-time = "2026-10-20T10:02:57.297Z" },
+    { url = "https://files.pythonhosted.org/packages/17/d0/a3139bfa5d6008e0bfc057698a2713741556ec0585544d5f049c512312c7/atqo-3.0.0-py3-none-any.whl", hash = "sha256:212f4dd11053ff7fffabb5db91a7f5b4218a9fc4f3ad3ee6d44ab24efb0f00e9", size = 39309, upload-time = "2026-12-27T00:58:39.761Z" },
 ]
 
 [[package]]
@@ -176,12 +176,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aswan", marker = "extra == 'collect'", specifier = ">=1.0.0" },
+    { name = "aswan", marker = "extra == 'collect'", specifier = ">=1.1,<1.2" },
     { name = "boto3", marker = "extra == 's3'" },
     { name = "polars", specifier = ">=2" },
     { name = "protocli" },
     { name = "requests", marker = "extra == 'zenodo'" },
-    { name = "shackleton" },
+    { name = "shackleton", specifier = ">=2.2,<2.3" },
     { name = "sqlalchemy", specifier = ">=2.0.0" },
     { name = "sqlmermaid" },
 ]
@@ -195,14 +195,14 @@ dev = [
 
 [[package]]
 name = "dirark"
-version = "0.4.1"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "protocli" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/89/de5eeadde0b127e3d35f8f556eaff9062914ba8b5572ebe33afc447e33da/dirark-0.4.1.tar.gz", hash = "sha256:75b3299d227b4557957520014464773346584d95ef8e917655f7191a0c5cc42f", size = 31948, upload-time = "2026-10-20T09:54:03.894Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b3/e3/40f964ba1b7f93376e944670149b0bb93889df91b7d98599f7ad842ffbfc/dirark-1.1.0.tar.gz", hash = "sha256:d544ac5d192b76a9e5fc50168a908af35b29e4f8b65680c6d8b6b0fc7f753d8e", size = 54161, upload-time = "2026-12-27T00:57:34.637Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/60/1a68f19b5994ed2235818d7c1dea7c95aecadb207db10eeab2bc2f03443b/dirark-0.4.1-py3-none-any.whl", hash = "sha256:67323308059db0861e6f78a62e66a623810d5bfaba452f391d80225f899ff974", size = 24336, upload-time = "2026-10-20T09:54:03.013Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/34/a1f34af6211fb1e3c4247c719eafbfbc170bb016292fb47fdb615e2746cb/dirark-1.1.0-py3-none-any.whl", hash = "sha256:b15fcdd0b5c83d10fcdffa82c0295a874f7f3d105de5ea93e229b4f6680388a1", size = 43391, upload-time = "2026-12-27T00:57:33.828Z" },
 ]
 
 [[package]]
@@ -404,14 +404,14 @@ wheels = [
 
 [[package]]
 name = "shackleton"
-version = "2.0.1"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "polars" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/09/f7e36aeb4c89212779b7436d6357000d64186ff3847b575c09e6e4fa7aa8/shackleton-2.0.1.tar.gz", hash = "sha256:1fc354b999335933a3ccaffe70e0b4a2771f8f27fe70d9f693ed17ab32bfd2a9", size = 24729, upload-time = "2026-10-20T10:46:48.46Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/0d/f4995e9810db7fdcd2388d42b8a480d2e211bdc1e839d70ce29b37a26c2d/shackleton-2.2.0.tar.gz", hash = "sha256:c067a9230e416fed751f9900815e1649f365ecd5db2a09f9a1bfe7dfa39295de", size = 28897, upload-time = "2026-12-27T00:57:45.031Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/90/903f7ce14fbca020675fcadd244cdccc3a823258add74d1e9c5149bfa0bc/shackleton-2.0.1-py3-none-any.whl", hash = "sha256:aa12c57958dcc4abfe3addf197b2e4293e134f192f529fc00a68f07a5ac16208", size = 16959, upload-time = "2026-10-20T10:46:47.542Z" },
+    { url = "https://files.pythonhosted.org/packages/56/20/7a95ff90f64edc19d1f30daa08575561d349de219626e77ba6da228be10d/shackleton-2.2.0-py3-none-any.whl", hash = "sha256:706f76e76c113f76fbbabc6b5795e8506aa9a06d094a6ae2064ff5313d12117f", size = 18939, upload-time = "2026-12-27T00:57:44.158Z" },
 ]
 
 [[package]]
