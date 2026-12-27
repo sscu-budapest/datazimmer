@@ -94,6 +94,8 @@ def run_suite() -> tuple[float, int, bool]:
     """
     env = dict(os.environ)
     env["COVERAGE_PROCESS_START"] = str(HERE / "pyproject.toml")
+    # a test runs in its own tmp dir, so its processes would write their data there
+    env["COVERAGE_FILE"] = str(HERE / ".coverage")
     env["PYTHONPATH"] = os.pathsep.join(
         filter(None, [str(HERE), env.get("PYTHONPATH", "")])
     )
