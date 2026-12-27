@@ -36,7 +36,7 @@ from .sql import build_metadata, draw, to_sql
 from .table import Table
 from .validate import ValidationError, validate
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "Col",
