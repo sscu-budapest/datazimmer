@@ -15,7 +15,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "atqo", specifier = ">=2.1.0" },
+    { name = "atqo", specifier = ">=3.0,<3.1" },
     { name = "beautifulsoup4", marker = "extra == 'soup'" },
     { name = "branthebuilder", marker = "extra == 'test'" },
     { name = "dash", marker = "extra == 'monitor'" },
@@ -27,10 +27,11 @@ requires-dist = [
     { name = "pytest-timeout", marker = "extra == 'test'" },
     { name = "pyyaml", marker = "extra == 'legacy'" },
     { name = "requests" },
+    { name = "requests", extras = ["socks"], marker = "extra == 'socks'" },
     { name = "selenium", marker = "extra == 'browser'" },
     { name = "sqlalchemy" },
 ]
-provides-extras = ["browser", "legacy", "monitor", "relay", "soup", "test"]
+provides-extras = ["browser", "legacy", "monitor", "relay", "socks", "soup", "test"]
 
 [[package]]
 name = "atqo"
@@ -419,12 +420,12 @@ zenodo = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aswan", marker = "extra == 'collect'", specifier = ">=1.0.0" },
+    { name = "aswan", marker = "extra == 'collect'", specifier = ">=1.1,<1.2" },
     { name = "boto3", marker = "extra == 's3'" },
     { name = "polars", specifier = ">=2" },
     { name = "protocli" },
     { name = "requests", marker = "extra == 'zenodo'" },
-    { name = "shackleton" },
+    { name = "shackleton", specifier = ">=2.2,<2.3" },
     { name = "sqlalchemy", specifier = ">=2.0.0" },
     { name = "sqlmermaid" },
 ]
